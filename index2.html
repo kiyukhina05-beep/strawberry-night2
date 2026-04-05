@@ -1,0 +1,216 @@
+HTML
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Strawberry Nightmare Mobile</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Courier New', monospace; touch-action: none; }
+        #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 50; }
+        #status-box { position: absolute; top: 10px; left: 10px; right: 10px; background: rgba(0,0,0,0.8); color: #fff; padding: 10px; border-left: 5px solid #ff0044; pointer-events: auto; font-size: 14px; }
+        #clock { position: absolute; top: 70px; right: 10px; color: #ff0000; font-size: 25px; font-weight: bold; background: black; padding: 5px; border: 2px solid red; }
+        
+        /* КНОПКА ДЛЯ ТЕЛЕФОНА */
+        #hide-btn { 
+            position: absolute; bottom: 40px; right: 20px; width: 80px; height: 80px; 
+            background: rgba(255,0,68,0.6); color: white; border-radius: 50%; 
+            display: flex; align-items: center; justify-content: center; font-weight: bold;
+            pointer-events: auto; border: 3px solid white; user-select: none; z-index: 60;
+        }
+
+        #yoongi-window-layer {
+            position: absolute; width: 120px; height: 160px;
+            z-index: 5; display: none; pointer-events: none;
+            overflow: hidden; border: 2px solid #000;
+        }
+        #yoongi-img { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.3s; }
+
+        #scare-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: black; display: none; z-index: 100; text-align: center; }
+        #berry-img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 110; display: none; }
+        #scare-content { position: relative; z-index: 120; top: 30%; transform: translateY(-50%); }
+        .retry-btn { pointer-events: auto; padding: 12px 25px; font-size: 16px; cursor: pointer; background: #ff0044; color: white; border: none; border-radius: 5px; margin-top: 20px; }
+        
+        #win-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #ffeef2; display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 200; }
+    </style>
+</head>
+<body>
+
+    <div id="yoongi-window-layer"><img id="yoongi-img" src="yoongi.jpg"></div>
+
+    <div id="ui">
+        <div id="status-box"><p id="status" style="margin:0">ТАПНИ ТУТ, ЧТОБЫ НАЧАТЬ (ВКЛЮЧИ ЗВУК!)</p></div>
+        <div id="clock">00:00</div>
+        <div id="hide-btn">ПРЯТАТЬСЯ</div>
+    </div>
+
+    <div id="scare-overlay">
+        <img id="berry-img" src="strawberry.jpg">
+        <div id="scare-content">
+            <div style="color: #ff0044; font-weight: bold; margin-bottom: 20px;">ЧИМИНИ... <br> КЛУБНИЧКУ?</div>
+            <button class="retry-btn" onclick="location.reload()">ЗАНОВО</button>
+        </div>
+    </div>
+
+    <div id="win-screen">
+        <h1 style="font-size: 50px; color: #ff0044;">06:00</h1>
+        <h2>ВЫЖИЛА!</h2>
+        <button class="retry-btn" onclick="location.reload()">ЕЩЕ РАЗ</button>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        let scene, camera, renderer, audioCtx, bgMusic;
+        let isGameOver = false, isHidden = false, win = false, gameStarted = false;
+        let hour = 0, minute = 0, lon = 0, lat = 0;
+        let targetPos = new THREE.Vector3(0, 1.6, 3);
+        let mouseX = 0, mouseY = 0;
+
+        init();
+        animate();
+
+        function init() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.copy(targetPos);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+            const light = new THREE.PointLight(0xffddaa, 1.5, 15);
+            light.position.set(0, 4, 2); scene.add(light);
+
+            // КЛУБНИЧНЫЕ ОБОИ
+            const canvas = document.createElement('canvas');
+            canvas.width = 64; canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#fcefb2'; ctx.fillRect(0,0,64,64);
+            ctx.fillStyle = '#ff0044'; ctx.beginPath(); ctx.arc(32,32,5,0,Math.PI*2); ctx.fill();
+            const wallTex = new THREE.CanvasTexture(canvas);
+            wallTex.repeat.set(8, 4); wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
+
+            const room = new THREE.Mesh(new THREE.BoxGeometry(10, 6, 10), new THREE.MeshStandardMaterial({ map: wallTex }));
+            room.material.side = THREE.BackSide; scene.add(room);
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(10,10), new THREE.MeshStandardMaterial({color: 0x4a2c10}));
+            floor.rotation.x = -Math.PI/2; scene.add(floor);
+
+            // КРОВАТЬ
+            const bed = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.8, 4), new THREE.MeshStandardMaterial({color: 0xff0044}));
+            bed.position.set(3.5, 0.4, -1); scene.add(bed);
+
+            // ШКАФ И ОКНО
+            const box = (w,h,d,x,y,z,col) => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color: col}));
+                m.position.set(x, y, z); scene.add(m);
+            };
+            box(1.5, 3.5, 1.2, -4, 1.75, -2, 0x2b1d0e); 
+            box(2.4, 2.9, 0.2, 0, 1.8, -4.95, 0x000000); 
+
+            // УПРАВЛЕНИЕ ТЕЛЕФОНОМ
+            window.addEventListener('touchstart', (e) => {
+                if(!gameStarted) return;
+                const x = e.touches[0].clientX;
+                mouseX = (x / window.innerWidth) - 0.5;
+                if(Math.abs(mouseX) < 0.2) move(); // Тап посередине - шаг
+            });
+
+            const hBtn = document.getElementById('hide-btn');
+            hBtn.addEventListener('touchstart', (e) => { e.preventDefault(); isHidden = true; targetPos.y = 0.8; hBtn.style.background = "white"; hBtn.style.color = "red"; });
+            hBtn.addEventListener('touchend', () => { isHidden = false; targetPos.y = 1.6; hBtn.style.background = "rgba(255,0,68,0.6)"; hBtn.style.color = "white"; });
+
+            // ДЛЯ КОМПА (на всякий случай)
+            window.addEventListener('mousemove', (e) => { mouseX = (e.clientX / window.innerWidth) - 0.5; });
+            window.addEventListener('mousedown', () => { if(gameStarted) move(); });
+            window.addEventListener('keydown', (e) => { if(e.code === 'Space') { isHidden = true; targetPos.y = 0.8; }});
+            window.addEventListener('keyup', (e) => { if(e.code === 'Space') { isHidden = false; targetPos.y = 1.6; }});
+
+            document.getElementById('status-box').addEventListener('click', start);
+        }
+
+        function playNote(freq, type, startTime, duration, volume) {
+            if(!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            osc.type = type; osc.frequency.setValueAtTime(freq, startTime);
+            g.gain.setValueAtTime(volume, startTime);
+            g.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+            osc.connect(g); g.connect(audioCtx.destination);
+            osc.start(startTime); osc.stop(startTime + duration);
+        }
+
+        function start() {
+            if(gameStarted) return;
+            gameStarted = true;
+            document.getElementById('status').innerText = "Смотри в оба...";
+            document.getElementById('yoongi-window-layer').style.display = 'block';
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            let i = 0; const melody = [440, 493, 523];
+            bgMusic = setInterval(() => {
+                if(!isGameOver && !win) playNote(melody[i % 3], 'sine', audioCtx.currentTime, 1, 0.03);
+                i++;
+            }, 1000);
+            setInterval(tick, 1500); 
+            setTimeout(attack, 8000); setTimeout(attack, 24000); setTimeout(attack, 42000);
+        }
+
+        function move() {
+            if(isGameOver || win) return;
+            const dir = new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion);
+            targetPos.x += dir.x * 1.5; targetPos.z += dir.z * 1.5;
+            targetPos.x = Math.max(-4, Math.min(4, targetPos.x));
+            targetPos.z = Math.max(-4, Math.min(4, targetPos.z));
+        }
+
+        function tick() {
+            if(isGameOver || win) return;
+            minute += 10; if(minute >= 60) { minute = 0; hour++; }
+            document.getElementById('clock').innerText = `${hour.toString().padStart(2,'0')}:${minute.toString().padStart(2,'0')}`;
+            if(hour >= 6) { 
+                win = true; clearInterval(bgMusic);
+                document.getElementById('win-screen').style.display='flex'; 
+                document.getElementById('yoongi-window-layer').style.display='none';
+            }
+        }
+
+        function attack() {
+            if(isGameOver || win) return;
+            document.getElementById('yoongi-img').style.opacity = '1';
+            setTimeout(() => {
+                if(win) return;
+                if(!isHidden) {
+                    isGameOver = true; clearInterval(bgMusic);
+                    document.getElementById('scare-overlay').style.display = 'block';
+                    document.getElementById('yoongi-window-layer').style.display = 'none';
+                    playNote(60, 'sawtooth', audioCtx.currentTime, 1, 0.5);
+                    setTimeout(() => { document.getElementById('berry-img').style.display = 'block'; }, 400);
+                } else {
+                    document.getElementById('yoongi-img').style.opacity = '0';
+                }
+            }, 3000);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            camera.position.lerp(targetPos, 0.1);
+            if(gameStarted && !isGameOver) {
+                if (Math.abs(mouseX) > 0.2) lon += mouseX * 3;
+                const pos = new THREE.Vector3(0, 1.8, -4.8);
+                pos.project(camera);
+                const layer = document.getElementById('yoongi-window-layer');
+                layer.style.left = ((pos.x * 0.5 + 0.5) * window.innerWidth - 60) + 'px';
+                layer.style.top = ((pos.y * -0.5 + 0.5) * window.innerHeight - 80) + 'px';
+                const v = new THREE.Vector3(0, 1.8, -4.8).applyMatrix4(camera.matrixWorldInverse);
+                layer.style.display = (v.z > 0) ? 'none' : 'block';
+            }
+            let phi = 90 * (Math.PI / 180);
+            let theta = lon * (Math.PI / 180);
+            camera.lookAt(camera.position.x + Math.sin(phi) * Math.cos(theta), camera.position.y, camera.position.z + Math.sin(phi) * Math.sin(theta));
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
